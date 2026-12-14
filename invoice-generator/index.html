@@ -194,6 +194,18 @@
   .exporting { transform: none !important; height: auto !important; }
   .exporting [contenteditable] { outline: none !important; background: none !important; }
   .exporting .sheet { width: 186mm !important; min-height: auto !important; box-shadow: none !important; padding: 0 !important; margin: 0 !important; }
+  /* Same box for text inputs and dropdowns: native selects differ in height and style per browser */
+  .item-card input, .item-card select { height: 38px; padding: 0 10px; background-color: #fff; }
+  .item-card input:disabled { background-color: #f3f4f6; }
+  .item-card select {
+    -webkit-appearance: none; appearance: none; padding-right: 22px;
+    background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%23374151'/%3E%3C/svg%3E") no-repeat right 8px center;
+  }
+  /* Breathing room between item cards and between the rows inside each */
+  .item-card { padding: 14px; margin-bottom: 16px; }
+  .item-card > .field { margin-bottom: 14px; }
+  .item-grid { row-gap: 14px; }
+  .item-card .head { margin-bottom: 14px; }
 </style>
 </head>
 <body>
@@ -238,12 +250,11 @@
           <option value="i">IGST (other state)</option>
         </select></div>
     </div>
-    <label class="check"><input type="checkbox" id="f_round" checked> Round total to the nearest rupee</label>
 
     <h2>Items</h2>
     <div id="itemsForm"></div>
     <button class="btn btn-light btn-small" id="addItem" style="border:1px solid var(--ui-border)">+ Add item</button>
-    <p class="hint">Amount = Quantity × Rate (or Pcs × Rate when Quantity is empty). Leave Rate empty to type the Amount directly. New items use the default GST %.</p>
+    <p class="hint">Amount = Rate × Quantity or × Pcs (choose per item in "Calculate by"). Leave Rate empty to type the Amount directly. New items use the default GST %.</p>
 
     <h2>Receipt</h2>
     <div class="row2">
@@ -259,7 +270,7 @@
       <div class="field"><label>Ref / Cheque No. (optional)</label><input id="f_txn" placeholder="UTR / cheque no."></div>
     </div>
     <label class="check"><input type="checkbox" id="f_sameamt" checked> Amount received = invoice total</label>
-    <div class="field"><label>Amount received (₹)</label><input id="f_rcamt" class="num" inputmode="decimal" autocomplete="off" disabled></div>
+    <div class="field"><label>Amount received (Rs)</label><input id="f_rcamt" class="num" inputmode="decimal" autocomplete="off" disabled></div>
 
     <h2>Signature</h2>
     <div class="field"><label>Upload signature image (PNG / JPG)</label>
@@ -334,7 +345,6 @@ UDHNA YARD SURAT GUJARAT</textarea></div>
             <tr id="r_cgst"><td colspan="7" class="lbl">+ CGST</td><td class="r" id="p_cgst"></td></tr>
             <tr id="r_sgst"><td colspan="7" class="lbl">+ SGST</td><td class="r" id="p_sgst"></td></tr>
             <tr id="r_igst"><td colspan="7" class="lbl">+ IGST</td><td class="r" id="p_igst"></td></tr>
-            <tr id="r_round"><td colspan="7" class="lbl">Round Off</td><td class="r" id="p_round"></td></tr>
             <tr class="grand"><td colspan="7" class="r">TOTAL</td><td class="r" id="p_total"></td></tr>
             <tr><td colspan="8" class="words">Amount in Words: <span id="p_words"></span></td></tr>
           </tbody>
@@ -404,15 +414,14 @@ UDHNA YARD SURAT GUJARAT</textarea></div>
 <script>
   /* ---------- Default items (from the Word template) ---------- */
   let items = [
-    { desc: "SUPPLY OF EQUIPMENT FOR SOLAR POWER PLANTS", hsn: "85414300", pcs: "", qty: "", unit: "KW", rate: "", amount: "", gst: "5" },
-    { desc: "ELEVATED STRUCTURE COST & INSTALLATION CHARGES", hsn: "9954", pcs: "1", qty: "", unit: "Pcs", rate: "", amount: "", gst: "18" }
+    { desc: "SUPPLY OF EQUIPMENT FOR SOLAR POWER PLANTS", hsn: "85414300", pcs: "", qty: "", unit: "KW", rate: "", amount: "", gst: "5", basis: "qty" },
+    { desc: "ELEVATED STRUCTURE COST & INSTALLATION CHARGES", hsn: "9954", pcs: "1", qty: "", unit: "Pcs", rate: "", amount: "", gst: "18", basis: "pcs" }
   ];
 
   const $ = id => document.getElementById(id);
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const num = v => { const n = parseFloat(String(v).replace(/,/g, "")); return isNaN(n) ? 0 : n; };
-  const r2 = n => Math.round((n + Number.EPSILON) * 100) / 100;
-  const fmt = n => n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const fmt = n => n.toLocaleString("en-IN", { maximumFractionDigits: 2 });
   const rs = n => "Rs. " + fmt(n);
   const ddmmyyyy = d => d ? d.split("-").reverse().join("-") : "";
   const docChoice = () => document.querySelector('input[name="doc"]:checked').value;
@@ -448,21 +457,19 @@ UDHNA YARD SURAT GUJARAT</textarea></div>
 
   /* ---------- Calculations ---------- */
   function lineAmount(it) {
-    if (it.rate === "") return r2(num(it.amount));
-    const q = it.qty !== "" ? num(it.qty) : it.pcs !== "" ? num(it.pcs) : 1;
-    return r2(q * num(it.rate));
+    if (it.rate === "") return Math.round(num(it.amount));
+    const m = it.basis === "pcs" ? it.pcs : it.qty;
+    const q = m === "" ? 1 : num(m);
+    return Math.round(q * num(it.rate));
   }
+  // Every amount is a whole rupee, so the printed lines always add up to the printed total
   function totals() {
     let sub = 0, tax = 0;
     items.forEach(it => { const a = lineAmount(it); sub += a; tax += a * num(it.gst) / 100; });
-    sub = r2(sub);
-    const igst = $("f_taxtype").value === "i";
-    const half = r2(tax / 2);
-    const cgst = igst ? 0 : half, sgst = igst ? 0 : half;
-    const igstAmt = igst ? r2(tax) : 0;
-    const raw = r2(sub + cgst + sgst + igstAmt);
-    const total = $("f_round").checked ? Math.round(raw) : raw;
-    return { sub, cgst, sgst, igst: igstAmt, isIgst: igst, round: r2(total - raw), total };
+    const isIgst = $("f_taxtype").value === "i";
+    const cgst = isIgst ? 0 : Math.round(tax / 2), sgst = cgst;
+    const igst = isIgst ? Math.round(tax) : 0;
+    return { sub, cgst, sgst, igst, isIgst, total: sub + cgst + sgst + igst };
   }
 
   /* ---------- Items form ---------- */
@@ -477,9 +484,14 @@ UDHNA YARD SURAT GUJARAT</textarea></div>
           <div class="field"><label>Pcs</label><input data-i="${i}" data-k="pcs" value="${esc(it.pcs)}" class="num" inputmode="decimal" autocomplete="off"></div>
           <div class="field"><label>Quantity</label><input data-i="${i}" data-k="qty" value="${esc(it.qty)}" class="num" inputmode="decimal" autocomplete="off"></div>
           <div class="field"><label>Unit</label><input data-i="${i}" data-k="unit" value="${esc(it.unit)}" placeholder="KW / Pcs"></div>
-          <div class="field"><label>Rate (₹)</label><input data-i="${i}" data-k="rate" value="${esc(it.rate)}" class="num" inputmode="decimal" autocomplete="off"></div>
+          <div class="field"><label>Rate (Rs)</label><input data-i="${i}" data-k="rate" value="${esc(it.rate)}" class="num" inputmode="decimal" autocomplete="off"></div>
           <div class="field"><label>GST %</label><input data-i="${i}" data-k="gst" value="${esc(it.gst)}" class="num" inputmode="decimal" autocomplete="off"></div>
-          <div class="field" style="grid-column: span 2"><label>Amount (₹)</label><input data-i="${i}" data-k="amount" value="${esc(it.amount)}" class="num" inputmode="decimal" autocomplete="off"
+          <div class="field"><label>Calculate by</label>
+            <select data-i="${i}" data-k="basis">
+              <option value="qty" ${it.basis !== "pcs" ? "selected" : ""}>Quantity</option>
+              <option value="pcs" ${it.basis === "pcs" ? "selected" : ""}>Pcs</option>
+            </select></div>
+          <div class="field"><label>Amount (Rs)</label><input data-i="${i}" data-k="amount" value="${esc(it.amount)}" class="num" inputmode="decimal" autocomplete="off"
             ${it.rate !== "" ? "disabled placeholder='auto'" : ""}></div>
         </div>
       </div>`).join("");
@@ -513,10 +525,10 @@ UDHNA YARD SURAT GUJARAT</textarea></div>
         <td class="b up">${esc(it.desc)}</td>
         <td class="c">${esc(it.hsn)}</td>
         <td class="c">${esc(it.pcs)}</td>
-        <td class="c">${it.qty !== "" ? esc(num(it.qty).toFixed(4)) : ""}</td>
+        <td class="c">${it.qty !== "" ? esc(num(it.qty)) : ""}</td>
         <td class="c">${esc(it.unit)}</td>
         <td class="r">${it.rate !== "" ? fmt(num(it.rate)) : ""}</td>
-        <td class="c">${it.gst !== "" ? num(it.gst).toFixed(2) : ""}</td>
+        <td class="c">${it.gst !== "" ? num(it.gst) : ""}</td>
         <td class="r b">${a ? fmt(a) : ""}</td>
       </tr>`;
     }).join("") + `<tr class="item filler"><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>`;
@@ -529,19 +541,17 @@ UDHNA YARD SURAT GUJARAT</textarea></div>
     $("p_igst").textContent = rs(t.igst);
     $("r_cgst").style.display = $("r_sgst").style.display = t.isIgst ? "none" : "";
     $("r_igst").style.display = t.isIgst ? "" : "none";
-    $("p_round").textContent = (t.round > 0 ? "+ " : t.round < 0 ? "- " : "") + "Rs. " + fmt(Math.abs(t.round));
-    $("r_round").style.display = t.round ? "" : "none";
     $("p_total").textContent = rs(t.total);
     $("p_words").textContent = t.total ? amountInWords(t.total) : "";
 
     // Receipt
     if ($("f_sameamt").checked) $("f_rcamt").value = t.total ? fmt(t.total) : "";
-    const rcAmt = num($("f_rcamt").value);
+    const rcAmt = Math.round(num($("f_rcamt").value));
     $("r_no").textContent = $("f_rcno").value || $("f_invno").value;
     $("r_date").textContent = ddmmyyyy($("f_rcdate").value || $("f_date").value);
     const txn = $("f_txn").value.trim();
     $("r_mode").textContent = $("f_mode").value + (txn ? " (Ref: " + txn + ")" : "");
-    $("r_amt").textContent = rcAmt ? "RS. " + rcAmt.toLocaleString("en-IN", { maximumFractionDigits: 2 }) + "/-" : "";
+    $("r_amt").textContent = rcAmt ? "RS. " + fmt(rcAmt) + "/-" : "";
     $("r_words").textContent = rcAmt ? amountInWords(rcAmt) : "";
     $("r_inv").textContent = $("f_invno").value;
 
@@ -615,7 +625,7 @@ UDHNA YARD SURAT GUJARAT</textarea></div>
   });
 
   $("addItem").addEventListener("click", () => {
-    items.push({ desc: "", hsn: "", pcs: "", qty: "", unit: "", rate: "", amount: "", gst: $("f_gst").value || "5" });
+    items.push({ desc: "", hsn: "", pcs: "", qty: "", unit: "", rate: "", amount: "", gst: $("f_gst").value || "5", basis: "qty" });
     renderItemsForm(); renderPreview();
   });
 

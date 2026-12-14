@@ -69,7 +69,7 @@
   .panel h2:first-child { margin-top: 0; }
   .field { margin-bottom: 10px; }
   .field label { display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px; }
-  .field input, .field textarea {
+  .field input, .field textarea, .field select {
     width: 100%; padding: 8px; border: 1px solid var(--ui-border); border-radius: 5px;
     font: inherit; font-size: 14px;
   }
@@ -81,11 +81,13 @@
   }
   .item-card .head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
   .item-card .head strong { font-size: 12px; }
-  .item-grid { display: grid; grid-template-columns: 0.7fr 0.7fr 0.7fr 1.3fr 1.3fr; gap: 8px; }
+  .item-grid { display: grid; grid-template-columns: 0.7fr 0.7fr 1.3fr 1.3fr; gap: 8px; }
+  .item-top { display: grid; grid-template-columns: 15% 50% 1fr; gap: 8px; align-items: end; margin-bottom: 14px; }
+  .item-top .field { margin-bottom: 0; }
   .item-grid .field { margin-bottom: 0; }
   .panel { padding: 20px 22px; }
-  .field input, .field textarea { padding: 9px 10px; }
-  @media (max-width: 520px) { .item-grid { grid-template-columns: 1fr 1fr 1fr; } }
+  .field input, .field textarea, .field select { padding: 9px 10px; }
+  @media (max-width: 520px) { .item-grid { grid-template-columns: 1fr 1fr; } }
   .hint { font-size: 12px; color: #6b7280; margin-top: 4px; }
 
   /* ---------- Quotation sheet (A4) ---------- */
@@ -148,6 +150,18 @@
   .exporting [contenteditable] { outline: none !important; background: none !important; }
   .exporting { width: 198mm !important; min-height: auto !important; box-shadow: none !important; padding: 0 !important; font-size: 11px !important; }
   .exporting .q td, .exporting .q th { padding: 3px 6px; }
+  /* Same box for text inputs and dropdowns: native selects differ in height and style per browser */
+  .item-card input, .item-card select { height: 38px; padding: 0 10px; background-color: #fff; }
+  .item-card input:disabled { background-color: #f3f4f6; }
+  .item-card select {
+    -webkit-appearance: none; appearance: none; padding-right: 22px;
+    background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%23374151'/%3E%3C/svg%3E") no-repeat right 8px center;
+  }
+  /* Breathing room between item cards and between the rows inside each */
+  .item-card { padding: 14px; margin-bottom: 16px; }
+  .item-card > .field { margin-bottom: 14px; }
+  .item-grid { row-gap: 14px; }
+  .item-card .head { margin-bottom: 14px; }
 </style>
 </head>
 <body>
@@ -181,7 +195,7 @@
     <h2>Items</h2>
     <div id="itemsForm"></div>
     <button class="btn btn-light btn-small" id="addItem" style="border:1px solid var(--ui-border)">+ Add item</button>
-    <p class="hint">Item No. is filled in automatically (1, 2, 3…); type one only to override it. Total Price = Qty × Unit Price. Leave Unit Price empty to type the Total directly.</p>
+    <p class="hint">Item No. is filled in automatically (1, 2, 3…); type one only to override it. Total Price = Unit Price × Qty or × KW (choose per row in "Calculate by"). Leave Unit Price empty to type the Total directly.</p>
 
     <h2>Tip</h2>
     <p class="hint">You can click any text in the terms, materials and bank sections of the quotation to edit it before downloading or printing.</p>
@@ -236,10 +250,10 @@
         </tr>
         <tbody id="itemsPreview"></tbody>
         <tr class="total-row">
-          <td colspan="5"></td><td class="r">TOTAL</td><td class="r" id="p_total">₹</td>
+          <td colspan="5"></td><td class="r">TOTAL</td><td class="r" id="p_total">Rs</td>
         </tr>
         <tr class="grand">
-          <td colspan="6">Project Cost</td><td class="r" id="p_grand">₹</td>
+          <td colspan="6">Project Cost</td><td class="r" id="p_grand">Rs</td>
         </tr>
         <tr>
           <td colspan="2" class="b">Amount In Words</td><td colspan="5" class="b" id="p_words"></td>
@@ -293,16 +307,16 @@
 <script>
   /* ---------- Default items (from the Word template) ---------- */
   let items = [
-    { no: "", desc: "4 kW Solar Rooftop Urban", qty: "1", kw: "4", unit: "", total: "" },
-    { no: "",  desc: "METER CHARGE",  qty: "", kw: "", unit: "", total: "" },
-    { no: "",  desc: "STAMP CHARGE",  qty: "", kw: "", unit: "", total: "" },
-    { no: "",  desc: "STRUCTURE",     qty: "", kw: "", unit: "", total: "" }
+    { no: "", desc: "4 kW Solar Rooftop Urban", qty: "1", kw: "4", unit: "", total: "", basis: "qty" },
+    { no: "",  desc: "METER CHARGE",  qty: "", kw: "", unit: "", total: "", basis: "qty" },
+    { no: "",  desc: "STAMP CHARGE",  qty: "", kw: "", unit: "", total: "", basis: "qty" },
+    { no: "",  desc: "STRUCTURE",     qty: "", kw: "", unit: "", total: "", basis: "qty" }
   ];
 
   const $ = id => document.getElementById(id);
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const num = v => { const n = parseFloat(String(v).replace(/,/g, "")); return isNaN(n) ? 0 : n; };
-  const inr = n => "₹ " + n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const inr = n => "Rs " + n.toLocaleString("en-IN", { maximumFractionDigits: 2 });
 
   /* ---------- Amount in words (Indian numbering) ---------- */
   const ones = ["","One","Two","Three","Four","Five","Six","Seven","Eight","Nine","Ten","Eleven","Twelve",
@@ -339,21 +353,29 @@
       <div class="item-card">
         <div class="head"><strong>Row ${i + 1}</strong>
           <button class="btn btn-danger btn-small" data-remove="${i}">Remove</button></div>
-        <div class="field"><label>Description</label><input data-i="${i}" data-k="desc" value="${esc(it.desc)}"></div>
-        <div class="item-grid">
+        <div class="item-top">
           <div class="field"><label>Item No.</label><input data-i="${i}" data-k="no" value="${esc(it.no)}" placeholder="${i + 1}"></div>
+          <div class="field"><label>Description</label><input data-i="${i}" data-k="desc" value="${esc(it.desc)}"></div>
+          <div class="field"><label>Calculate by</label>
+            <select data-i="${i}" data-k="basis">
+              <option value="qty" ${it.basis !== "kw" ? "selected" : ""}>Qty</option>
+              <option value="kw" ${it.basis === "kw" ? "selected" : ""}>KW</option>
+            </select></div>
+        </div>
+        <div class="item-grid">
           <div class="field"><label>Qty.</label><input data-i="${i}" data-k="qty" value="${esc(it.qty)}" inputmode="decimal"></div>
           <div class="field"><label>KW</label><input data-i="${i}" data-k="kw" value="${esc(it.kw)}" inputmode="decimal"></div>
-          <div class="field"><label>Unit Price (₹)</label><input data-i="${i}" data-k="unit" value="${esc(it.unit)}" inputmode="decimal"></div>
-          <div class="field"><label>Total Price (₹)</label><input data-i="${i}" data-k="total" value="${esc(it.total)}" inputmode="decimal"
+          <div class="field"><label>Unit Price (Rs)</label><input data-i="${i}" data-k="unit" value="${esc(it.unit)}" inputmode="decimal"></div>
+          <div class="field"><label>Total Price (Rs)</label><input data-i="${i}" data-k="total" value="${esc(it.total)}" inputmode="decimal"
             ${it.unit !== "" ? "disabled placeholder='auto'" : ""}></div>
         </div>
       </div>`).join("");
   }
 
   function lineTotal(it) {
-    if (it.unit !== "") return num(it.unit) * (it.qty === "" ? 1 : num(it.qty));
-    return num(it.total);
+    const m = it.basis === "kw" ? it.kw : it.qty;
+    if (it.unit !== "") return Math.round(num(it.unit) * (m === "" ? 1 : num(m)));
+    return Math.round(num(it.total));
   }
 
   /* ---------- Preview ---------- */
@@ -376,7 +398,7 @@
         <td class="c">${esc(it.qty)}</td>
         <td class="c">${esc(it.kw)}</td>
         <td class="r">${it.unit !== "" ? inr(num(it.unit)) : ""}</td>
-        <td class="r b">${t ? inr(t) : "₹"}</td>
+        <td class="r b">${t ? inr(t) : "Rs"}</td>
       </tr>`;
     }).join("");
 
@@ -408,7 +430,7 @@
   });
 
   $("addItem").addEventListener("click", () => {
-    items.push({ no: "", desc: "", qty: "", kw: "", unit: "", total: "" });
+    items.push({ no: "", desc: "", qty: "", kw: "", unit: "", total: "", basis: "qty" });
     renderItemsForm(); renderPreview();
   });
 
