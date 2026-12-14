@@ -374,8 +374,8 @@
 
   function lineTotal(it) {
     const m = it.basis === "kw" ? it.kw : it.qty;
-    if (it.unit !== "") return Math.round(num(it.unit) * (m === "" ? 1 : num(m)));
-    return Math.round(num(it.total));
+    if (it.unit !== "") return num(it.unit) * (m === "" ? 1 : num(m));
+    return num(it.total);
   }
 
   /* ---------- Preview ---------- */
@@ -402,6 +402,7 @@
       </tr>`;
     }).join("");
 
+    sum = Math.round(Math.round(sum * 100) / 100);   // only the total is rounded, never the lines
     $("p_total").textContent = inr(sum);
     $("p_grand").textContent = inr(sum);
     $("p_words").textContent = sum ? amountInWords(sum) : "";

@@ -345,6 +345,7 @@ UDHNA YARD SURAT GUJARAT</textarea></div>
             <tr id="r_cgst"><td colspan="7" class="lbl">+ CGST</td><td class="r" id="p_cgst"></td></tr>
             <tr id="r_sgst"><td colspan="7" class="lbl">+ SGST</td><td class="r" id="p_sgst"></td></tr>
             <tr id="r_igst"><td colspan="7" class="lbl">+ IGST</td><td class="r" id="p_igst"></td></tr>
+            <tr id="r_round"><td colspan="7" class="lbl">Round Off</td><td class="r" id="p_round"></td></tr>
             <tr class="grand"><td colspan="7" class="r">TOTAL</td><td class="r" id="p_total"></td></tr>
             <tr><td colspan="8" class="words">Amount in Words: <span id="p_words"></span></td></tr>
           </tbody>
@@ -421,6 +422,7 @@ UDHNA YARD SURAT GUJARAT</textarea></div>
   const $ = id => document.getElementById(id);
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const num = v => { const n = parseFloat(String(v).replace(/,/g, "")); return isNaN(n) ? 0 : n; };
+  const r2 = n => Math.round((n + Number.EPSILON) * 100) / 100;
   const fmt = n => n.toLocaleString("en-IN", { maximumFractionDigits: 2 });
   const rs = n => "Rs. " + fmt(n);
   const ddmmyyyy = d => d ? d.split("-").reverse().join("-") : "";
@@ -457,19 +459,22 @@ UDHNA YARD SURAT GUJARAT</textarea></div>
 
   /* ---------- Calculations ---------- */
   function lineAmount(it) {
-    if (it.rate === "") return Math.round(num(it.amount));
+    if (it.rate === "") return r2(num(it.amount));
     const m = it.basis === "pcs" ? it.pcs : it.qty;
     const q = m === "" ? 1 : num(m);
-    return Math.round(q * num(it.rate));
+    return r2(q * num(it.rate));
   }
-  // Every amount is a whole rupee, so the printed lines always add up to the printed total
+  // Lines and taxes keep their paise; only the grand total is rounded to a whole rupee
   function totals() {
     let sub = 0, tax = 0;
     items.forEach(it => { const a = lineAmount(it); sub += a; tax += a * num(it.gst) / 100; });
+    sub = r2(sub);
     const isIgst = $("f_taxtype").value === "i";
-    const cgst = isIgst ? 0 : Math.round(tax / 2), sgst = cgst;
-    const igst = isIgst ? Math.round(tax) : 0;
-    return { sub, cgst, sgst, igst, isIgst, total: sub + cgst + sgst + igst };
+    const cgst = isIgst ? 0 : r2(tax / 2), sgst = cgst;
+    const igst = isIgst ? r2(tax) : 0;
+    const raw = r2(sub + cgst + sgst + igst);
+    const total = Math.round(raw);
+    return { sub, cgst, sgst, igst, isIgst, round: r2(total - raw), total };
   }
 
   /* ---------- Items form ---------- */
@@ -541,6 +546,8 @@ UDHNA YARD SURAT GUJARAT</textarea></div>
     $("p_igst").textContent = rs(t.igst);
     $("r_cgst").style.display = $("r_sgst").style.display = t.isIgst ? "none" : "";
     $("r_igst").style.display = t.isIgst ? "" : "none";
+    $("p_round").textContent = (t.round > 0 ? "+ " : t.round < 0 ? "- " : "") + rs(Math.abs(t.round));
+    $("r_round").style.display = t.round ? "" : "none";
     $("p_total").textContent = rs(t.total);
     $("p_words").textContent = t.total ? amountInWords(t.total) : "";
 
